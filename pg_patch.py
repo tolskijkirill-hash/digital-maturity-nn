@@ -73,7 +73,22 @@ if old in s:
     s = s.replace(old, new)
 elif not ('public_token' in s and 'IS_POSTGRES' in s):
     raise SystemExit('Postgres patch failed: INSERT block not found')  # already patched or unexpected source
+
 main.write_text(s, encoding='utf-8')
+
+# Adapt legacy TemplateResponse calls to the installed Starlette API.
+# Older source uses TemplateResponse("name.html", {"request": request, ...});
+# current Starlette expects TemplateResponse(request, "name.html", context).
+s = main.read_text(encoding='utf-8')
+s, count = _re.subn(
+    r'templates\\.TemplateResponse\\(\\s*"([^"]+)"\\s*,\\s*\\{',
+    lambda m: 'templates.TemplateResponse(request, "' + m.group(1) + '", {',
+    s,
+)
+if count == 0 and 'templates.TemplateResponse(request,' not in s:
+    raise SystemExit('TemplateResponse compatibility patch did not match source')
+main.write_text(s, encoding='utf-8')
+
 req = Path('/app/requirements.txt')
 requirements = req.read_text(encoding='utf-8')
 if 'psycopg[binary]' not in requirements:
