@@ -132,3 +132,115 @@ base_html = _re.sub(
 
 base_path.write_text(base_html, encoding='utf-8')
 
+
+
+# Replace the detailed diagnostic PDF with the approved concise customer-facing report.
+import re as _pdf_re
+_pdf_main = Path('/app/app/main.py')
+_pdf_source = _pdf_main.read_text(encoding='utf-8')
+_pdf_pattern = _pdf_re.compile(
+    r"@app\.get\('/result/\{token\}/pdf'\).*?(?=\n@app\.|\Z)",
+    _pdf_re.S,
+)
+_pdf_match = _pdf_pattern.search(_pdf_source)
+if not _pdf_match:
+    raise SystemExit("Expected token-based PDF route was not found; refusing an unsafe deployment.")
+_pdf_replacement = r'''
+@app.get('/result/{token}/pdf')
+def pdf(token:str):
+    with connect() as c:
+        row=execute(c,'SELECT * FROM submissions WHERE public_token=?',(token,)).fetchone()
+    if not row:
+        raise HTTPException(404,'Результат не найден')
+    res=json.loads(row['result_json'])
+    buf=io.BytesIO()
+    doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=44,leftMargin=44,topMargin=38,bottomMargin=38)
+    styles=getSampleStyleSheet()
+    font='Helvetica'
+    for fp in ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','C:/Windows/Fonts/arial.ttf','/Library/Fonts/Arial.ttf']:
+        if Path(fp).exists():
+            try:
+                pdfmetrics.registerFont(TTFont('CyrillicFont',fp))
+                font='CyrillicFont'
+                break
+            except Exception:
+                pass
+    navy=colors.HexColor('#15395B')
+    blue=colors.HexColor('#EAF1F7')
+    teal=colors.HexColor('#267C83')
+    amber=colors.HexColor('#B8792B')
+    gray=colors.HexColor('#526174')
+    light=colors.HexColor('#F4F7FA')
+    title=ParagraphStyle('CoverTitle',parent=styles['Title'],fontName=font,fontSize=17,leading=22,textColor=navy,alignment=0,spaceAfter=4)
+    subtitle=ParagraphStyle('Sub',parent=styles['BodyText'],fontName=font,fontSize=9,leading=13,textColor=gray)
+    heading=ParagraphStyle('Section',parent=styles['Heading2'],fontName=font,fontSize=11,leading=14,textColor=navy,spaceBefore=12,spaceAfter=6)
+    body=ParagraphStyle('BodyRu',parent=styles['BodyText'],fontName=font,fontSize=9,leading=13,textColor=colors.HexColor('#253447'),spaceAfter=4)
+    small=ParagraphStyle('SmallRu',parent=body,fontSize=7.5,leading=10,textColor=gray)
+    score_style=ParagraphStyle('Score',parent=body,fontName=font,fontSize=27,leading=31,textColor=navy,alignment=1)
+    level_style=ParagraphStyle('Level',parent=body,fontName=font,fontSize=12,leading=16,textColor=teal,alignment=1)
+    story=[
+        Paragraph('ПРЕДВАРИТЕЛЬНЫЕ РЕЗУЛЬТАТЫ',title),
+        Paragraph('оценки цифровой зрелости промышленного предприятия',subtitle),
+        Spacer(1,13)
+    ]
+    company_data=[
+        [Paragraph('<b>ПРЕДПРИЯТИЕ</b>',small),Paragraph(xml_escape(str(row['company'])),body)],
+        [Paragraph('<b>ИНН</b>',small),Paragraph(xml_escape(str(row['inn'])),body)],
+        [Paragraph('<b>ОТРАСЛЬ</b>',small),Paragraph(xml_escape(str(row['industry'])),body)],
+        [Paragraph('<b>РАЗМЕР</b>',small),Paragraph(xml_escape(str(row['size'])),body)],
+        [Paragraph('<b>МУНИЦИПАЛИТЕТ</b>',small),Paragraph(xml_escape(str(row['municipality'])),body)],
+        [Paragraph('<b>ДАТА АНКЕТИРОВАНИЯ</b>',small),Paragraph(xml_escape(str(row['created_at'])),body)]
+    ]
+    ct=Table(company_data,colWidths=[125,365])
+    ct.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,-1),light),('BOX',(0,0),(-1,-1),.6,colors.HexColor('#DCE5ED')),
+        ('LINEBELOW',(0,0),(-1,-2),.35,colors.HexColor('#DCE5ED')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+        ('LEFTPADDING',(0,0),(-1,-1),9),('RIGHTPADDING',(0,0),(-1,-1),9),
+        ('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)
+    ]))
+    story.extend([ct,Paragraph('РЕЗУЛЬТАТ ПРОЙДЕННОГО ТЕСТИРОВАНИЯ',heading)])
+    overall=res.get('overall')
+    score='—' if overall is None else f'{overall:.2f} / 5'
+    level=xml_escape(str(res.get('level','Недостаточно данных')))
+    scorebox=Table([[Paragraph(score,score_style),Paragraph(level,level_style)]],colWidths=[245,245],rowHeights=[76])
+    scorebox.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,-1),blue),('BOX',(0,0),(-1,-1),.8,colors.HexColor('#D3E0EA')),
+        ('VALIGN',(0,0),(-1,-1),'MIDDLE'),('ALIGN',(0,0),(-1,-1),'CENTER'),
+        ('LINEBEFORE',(1,0),(1,0),.6,colors.HexColor('#D3E0EA'))
+    ]))
+    story.extend([scorebox,Spacer(1,5),Paragraph('По результатам заполнения анкеты рассчитан предварительный сводный индекс цифровой зрелости предприятия. Он отражает текущую картину цифровизации по ответам, предоставленным в рамках тестирования.',body)])
+    scored=[(k,v) for k,v in res.get('directions',{}).items() if v.get('index') is not None]
+    scored.sort(key=lambda item:item[1]['index'])
+    gaps=scored[:3]
+    if gaps:
+        story.append(Paragraph('НАПРАВЛЕНИЯ, ТРЕБУЮЩИЕ ДОПОЛНИТЕЛЬНОГО ВНИМАНИЯ',heading))
+        story.append(Paragraph('Анкетирование позволило предварительно выделить направления, в которых уровень цифрового развития выглядит менее выраженным относительно других процессов предприятия. Эти зоны требуют дополнительного обсуждения и уточнения.',body))
+        gap_rows=[]
+        for key,v in gaps:
+            gap_rows.append([Paragraph(xml_escape(str(v.get('name',key))),body),Paragraph(f"<b>{float(v['index']):.2f}</b>",body),Paragraph('Зона внимания',small)])
+        gt=Table(gap_rows,colWidths=[300,65,125])
+        gt.setStyle(TableStyle([
+            ('BACKGROUND',(0,0),(-1,-1),light),('BOX',(0,0),(-1,-1),.6,colors.HexColor('#DCE5ED')),
+            ('LINEBELOW',(0,0),(-1,-2),.35,colors.HexColor('#DCE5ED')),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+            ('LEFTPADDING',(0,0),(-1,-1),9),('RIGHTPADDING',(0,0),(-1,-1),9),
+            ('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7),
+            ('TEXTCOLOR',(1,0),(1,-1),amber)
+        ]))
+        story.append(gt)
+    else:
+        story.append(Paragraph('Для выделения направлений, требующих дополнительного внимания, недостаточно данных. Результаты необходимо уточнить при консультации.',body))
+    story.append(Paragraph('ЧТО ДАЛЬШЕ?',heading))
+    callout=Table([[Paragraph('<b>Мы свяжемся с вами</b><br/>Специалист команды сопровождения проекта свяжется с представителем предприятия, чтобы обсудить предварительные результаты, уточнить особенности производственных процессов и определить возможные направления дальнейшей экспертной работы.',body)]],colWidths=[490])
+    callout.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#F0F6F5')),('BOX',(0,0),(-1,-1),.8,colors.HexColor('#C9DEDA')),
+        ('LINEBEFORE',(0,0),(0,0),3,teal),('LEFTPADDING',(0,0),(-1,-1),13),
+        ('RIGHTPADDING',(0,0),(-1,-1),13),('TOPPADDING',(0,0),(-1,-1),11),('BOTTOMPADDING',(0,0),(-1,-1),11)
+    ]))
+    story.extend([callout,Spacer(1,12),Paragraph('Документ сформирован автоматически по результатам анкетирования и носит предварительный информационно-аналитический характер. Оценка не является аудитом или официальным заключением. Детальная интерпретация результатов и возможные решения рассматриваются совместно со специалистами после уточнения исходных данных. Методика расчёта preliminary-0.1 является предварительной.',small)])
+    doc.build(story)
+    return Response(buf.getvalue(),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="preliminary_report.pdf"','Cache-Control':'no-store, private','Pragma':'no-cache','Referrer-Policy':'no-referrer'})
+'''
+_pdf_source = _pdf_source[:_pdf_match.start()] + _pdf_replacement + _pdf_source[_pdf_match.end():]
+if 'from xml.sax.saxutils import escape as xml_escape' not in _pdf_source:
+    _pdf_source = 'from xml.sax.saxutils import escape as xml_escape\n' + _pdf_source
+_pdf_main.write_text(_pdf_source, encoding='utf-8')
