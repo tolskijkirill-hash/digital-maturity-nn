@@ -78,11 +78,10 @@ elif not ('public_token' in s and 'IS_POSTGRES' in s):
 main.write_text(s, encoding='utf-8')
 
 # Starlette 1.x requires TemplateResponse(request, name, context).
-# Convert legacy calls regardless of quote style and whitespace.
 s = main.read_text(encoding='utf-8')
-s, _template_calls = _re.subn(
-    r"templates\\.TemplateResponse\\(\\s*(['\"])([^'\"]+)\\1\\s*,\\s*\\{\\s*['\"]request['\"]\\s*:\\s*request\\s*,",
-    lambda m: "templates.TemplateResponse(request, " + repr(m.group(2)) + ", {",
+s = _re.sub(
+    r"templates\.TemplateResponse\('([^']+)',\s*\{'request':\s*request,",
+    lambda m: "templates.TemplateResponse(request, '" + m.group(1) + "', {",
     s,
 )
 main.write_text(s, encoding='utf-8')
