@@ -52,7 +52,7 @@ def init_db():
             rows = c.execute("SELECT id FROM submissions WHERE public_token IS NULL").fetchall()
         import secrets
         for row in rows:
-            c.execute("UPDATE submissions SET public_token=? WHERE id=?", (secrets.token_urlsafe(32), row["id"] if IS_POSTGRES else row[0]))
+            execute(c, "UPDATE submissions SET public_token=? WHERE id=?", (secrets.token_urlsafe(32), row["id"] if IS_POSTGRES else row[0]))
 ''', encoding='utf-8')
 
 main = root / 'main.py'
