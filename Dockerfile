@@ -12,7 +12,6 @@ RUN apt-get update \
     && unzip -q /tmp/source.zip -d /tmp/source \
     && cp -a /tmp/source/digital_maturity_mvp/. /app/ \
     && python /tmp/pg_patch.py \
-    && python -c "import re; from pathlib import Path; p=Path('/app/app/main.py'); s=p.read_text(); s=re.sub(r\"templates\\.TemplateResponse\\('([^']+)',\\{'request':request,\", r\"templates.TemplateResponse(request, '\\1', {\", s); p.write_text(s)" \
     && rm -rf /tmp/source /tmp/source.zip /tmp/pg_patch.py \
     && pip install --no-cache-dir -r requirements.txt \
     && mkdir -p /data
