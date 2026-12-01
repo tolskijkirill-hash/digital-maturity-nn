@@ -78,9 +78,10 @@ elif not ('public_token' in s and 'IS_POSTGRES' in s):
 main.write_text(s, encoding='utf-8')
 
 # Starlette 1.x requires TemplateResponse(request, name, context).
+# Support both single- and double-quoted template names and request keys.
 s = main.read_text(encoding='utf-8')
 s = _re.sub(
-    r"templates\.TemplateResponse\('([^']+)',\s*\{'request':\s*request,",
+    r"""templates\.TemplateResponse\(\s*["']([^"']+)["']\s*,\s*\{\s*["']request["']\s*:\s*request\s*,""",
     lambda m: "templates.TemplateResponse(request, '" + m.group(1) + "', {",
     s,
 )
