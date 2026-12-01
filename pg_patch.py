@@ -77,25 +77,6 @@ elif not ('public_token' in s and 'IS_POSTGRES' in s):
 
 main.write_text(s, encoding='utf-8')
 
-# Adapt legacy TemplateResponse calls to the installed Starlette API.
-# Older source uses TemplateResponse("name.html", {"request": request, ...});
-# current Starlette expects TemplateResponse(request, "name.html", context).
-s = main.read_text(encoding='utf-8')
-s, count = _re.subn(
-    r'templates\\.TemplateResponse\\(\\s*"([^"]+)"\\s*,\\s*\\{',
-    lambda m: 'templates.TemplateResponse(request, "' + m.group(1) + '", {',
-    s,
-)
-if count == 0 and 'templates.TemplateResponse(request,' not in s:
-    raise SystemExit('TemplateResponse compatibility patch did not match source')
-main.write_text(s, encoding='utf-8')
-
-req = Path('/app/requirements.txt')
-requirements = req.read_text(encoding='utf-8')
-if 'psycopg[binary]' not in requirements:
-    req.write_text(requirements.rstrip() + '\npsycopg[binary]>=3.2,<4\n', encoding='utf-8')
-
-
 # Homepage/header design approved by the project owner.
 from base64 import b64decode
 import re as _re
